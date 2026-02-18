@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Permit Lead Finder - Santa Cruz County</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root { --primary: #2563eb; --success: #10b981; --dark: #1e293b; --gray: #64748b; --light: #f8fafc; --border: #e2e8f0; }
+        body { font-family: 'Inter', sans-serif; background: linear-gradient(135deg, #1e293b, #0f172a); min-height: 100vh; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        .header { text-align: center; margin-bottom: 20px; }
+        h1 { color: white; font-size: 24px; margin-bottom: 6px; }
+        .tagline { color: var(--gray); font-size: 14px; }
+        .search-panel { background: white; border-radius: 16px; padding: 20px; margin-bottom: 20px; }
+        .search-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 14px; }
+        .form-group { display: flex; flex-direction: column; }
+        label { font-size: 12px; font-weight: 500; color: var(--gray); margin-bottom: 4px; }
+        select, input { padding: 10px 12px; border: 2px solid var(--border); border-radius: 8px; font-size: 14px; }
+        select:focus, input:focus { outline: none; border-color: var(--primary); }
+        .search-btn { padding: 12px 24px; background: linear-gradient(135deg, var(--primary), #1d4ed8); color: white; border: none; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; }
+        .results-panel { background: white; border-radius: 16px; padding: 20px; }
+        .results-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
+        .results-count { font-size: 15px; font-weight: 600; color: var(--dark); }
+        .export-btn { padding: 8px 14px; background: var(--success); color: white; border: none; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer; }
+        .permit-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 10px; }
+        .permit-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .permit-number { font-size: 13px; font-weight: 700; color: var(--primary); }
+        .permit-type { background: var(--light); padding: 3px 8px; border-radius: 12px; font-size: 10px; font-weight: 600; color: var(--gray); }
+        .permit-desc { font-size: 13px; color: var(--dark); margin-bottom: 10px; line-height: 1.4; }
+        .permit-details { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+        .detail-item { font-size: 12px; }
+        .detail-label { color: var(--gray); font-size: 10px; text-transform: uppercase; letter-spacing: 0.5px; }
+        .detail-value { color: var(--dark); font-weight: 500; }
+        .loading { text-align: center; padding: 40px; color: var(--gray); }
+        .spinner { width: 36px; height: 36px; border: 3px solid var(--border); border-top-color: var(--primary); border-radius: 50%; animation: spin 1s linear infinite; margin: 0 auto 12px; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .empty-state { text-align: center; padding: 50px 20px; color: var(--gray); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🏗️ Santa Cruz Permit Finder</h1>
+            <p class="tagline">Real-time GIS data from Santa Cruz County</p>
+        </div>
+        
+        <div class="search-panel">
+            <div class="search-form">
+                <div class="form-group">
+                    <label>Work Type</label>
+                    <select id="workType">
+                        <option value="">All Types</option>
+                        <option value="Level 4">Level 4 (Minor)</option>
+                        <option value="Level 5">Level 5 (Standard)</option>
+                        <option value="Level 6">Level 6 (Major)</option>
+                        <option value="Level 7">Level 7 (Subdivision)</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Status</label>
+                    <select id="status">
+                        <option value="">All Statuses</option>
+                        <option value="In Process">In Process</option>
+                        <option value="Approved">Approved</option>
+                        <option value="Denied">Denied</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Max Results</label>
+                    <input type="number" id="maxResults" value="50" min="10" max="200">
+                </div>
+                <div class="form-group">
+                    <label>&nbsp;</label>
+                    <button class="search-btn" onclick="searchPermits()">🔍 Search Permits</button>
+                </div>
+            </div>
+        </div>
+        
+        <div class="results-panel">
+            <div class="results-header">
+                <span class="results-count" id="resultsCount">Enter search criteria</span>
+                <button class="export-btn" onclick="exportCSV()" id="exportBtn" style="display:none;">📥 Export</button>
+            </div>
+            <div class="loading" id="loading" style="display:none;"><div class="spinner"></div><p>Loading permits...</p></div>
+            <div class="empty-state" id="emptyState"><p>Select filters and click Search</p></div>
+            <div id="resultsList"></div>
+        </div>
+    </div>
+    
+    <script>
+        let permits = [];
+        const API_URL = 'https://sccgis.santacruzcountyca.gov/server/rest/services/giswebp/MapServer/160/query';
+        
+        async function searchPermits() {
+            const workType = document.getElementById('workType').value;
+            const status = document.getElementById('status').value;
+            const maxResults = parseInt(document.getElementById('maxResults').value) || 50;
+            
+            let query = `?where=1%3D1&outFields=*&returnGeometry=false&f=json&resultRecordCount=${maxResults}`;
+            
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('emptyState').style.display = 'none';
+            document.getElementById('resultsList').innerHTML = '';
+            
+            try {
+                const response = await fetch(API_URL + query);
+                const data = await response.json();
+                
+                let filtered = data.features || [];
+                
+                if (workType) {
+                    filtered = filtered.filter(p => p.attributes.WorkType === workType);
+                }
+                if (status) {
+                    filtered = filtered.filter(p => p.attributes.ProjectStatus === status);
+                }
+                
+                permits = filtered;
+                displayResults();
+            } catch (error) {
+                console.error('Error:', error);
+                alert('Error fetching permits. Try again.');
+            }
+            
+            document.getElementById('loading').style.display = 'none';
+        }
+        
+        function displayResults() {
+            const resultsList = document.getElementById('resultsList');
+            const resultsCount = document.getElementById('resultsCount');
+            const exportBtn = document.getElementById('exportBtn');
+            
+            if (permits.length === 0) {
+                resultsCount.textContent = 'No permits found';
+                exportBtn.style.display = 'none';
+                return;
+            }
+            
+            resultsCount.textContent = `${permits.length} permit${permits.length !== 1 ? 's' : ''} found`;
+            exportBtn.style.display = 'block';
+            
+            resultsList.innerHTML = permits.map(p => {
+                const a = p.attributes;
+                return `
+                    <div class="permit-card">
+                        <div class="permit-header">
+                            <span class="permit-number">${a.ApplicationNumber || 'N/A'}</span>
+                            <span class="permit-type">${a.WorkType || 'Unknown'}</span>
+                        </div>
+                        <div class="permit-desc">${a.ProjectDescription || 'No description'}</div>
+                        <div class="permit-details">
+                            <div class="detail-item">
+                                <div class="detail-label">Applicant</div>
+                                <div class="detail-value">${a.PrimaryApplicant || 'N/A'}</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-label">Status</div>
+                                <div class="detail-value">${a.ProjectStatus || 'N/A'}</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-label">APN</div>
+                                <div class="detail-value">${a.APN || 'N/A'}</div>
+                            </div>
+                            <div class="detail-item">
+                                <div class="detail-label">District</div>
+                                <div class="detail-value">${a.SupDist || 'N/A'}</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+        
+        function exportCSV() {
+            const headers = ['App #', 'Description', 'Applicant', 'Status', 'Work Type', 'APN', 'District'];
+            const rows = permits.map(p => {
+                const a = p.attributes;
+                return [a.ApplicationNumber, (a.ProjectDescription || '').replace(/,/g, ';'), a.PrimaryApplicant, a.ProjectStatus, a.WorkType, a.APN, a.SupDist];
+            });
+            const csv = [headers, ...rows].map(r => r.join(',')).join('\n');
+            const blob = new Blob([csv], { type: 'text/csv' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `santa-cruz-permits-${new Date().toISOString().split('T')[0]}.csv`;
+            a.click();
+        }
+    </script>
+</body>
+</html>
